@@ -486,6 +486,25 @@ export class Game {
     document.getElementById('hud-pos').textContent = `P${player.position}/6`;
     document.getElementById('hud-time').textContent = formatTime(this.raceTime);
     document.getElementById('hud-best').textContent = `BEST ${formatTime(player.bestLap)}`;
+    // The target: this circuit's measured lap to chase, and the live gap on
+    // the lap being driven — green while ahead of it, gold while behind.
+    // Once the flag falls, the gap is the last completed lap's, not the
+    // empty lap after it (lapStart resets to the finish time on crossing).
+    const target = this.circuit.targetLap;
+    document.getElementById('hud-target').textContent = `TARGET ${formatTime(target)}`;
+    const deltaEl = document.getElementById('hud-delta');
+    let delta = null;
+    if (player.finished && player.lapTimes.length > 0) {
+      delta = player.lapTimes[player.lapTimes.length - 1] - target;
+    } else if (player.crossings >= 1 && Number.isFinite(target)) {
+      delta = (this.raceTime - player.lapStart) - target;
+    }
+    if (delta === null || !Number.isFinite(delta)) {
+      deltaEl.textContent = '';
+    } else {
+      deltaEl.textContent = `Δ ${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(3)}`;
+      deltaEl.classList.toggle('ahead', delta < 0);
+    }
     document.getElementById('hud-speed').textContent = String(Math.round(Math.abs(player.speed) * KMH_PER_SPEED));
     document.getElementById('hud-boost').style.width = `${Math.round(player.boostMeter * 100)}%`;
     document.getElementById('hud-boost').classList.toggle('ready', player.boostMeter > 0.35);
@@ -525,7 +544,10 @@ export class Game {
     for (const el of document.querySelectorAll('.credits-label')) {
       el.textContent = `◈ ${this.credits} CREDITS`;
     }
-    document.getElementById('feats-count').textContent = `${this.featsUnlocked.size}/${FEATS.length} FEATS`;
+    // The title screen no longer shows this row (credits and feats live in
+    // the garage and feats screens); the element may not exist.
+    const featsCount = document.getElementById('feats-count');
+    if (featsCount) featsCount.textContent = `${this.featsUnlocked.size}/${FEATS.length} FEATS`;
     const count2 = document.getElementById('feats-count2');
     if (count2) count2.textContent = `Unlocked ${this.featsUnlocked.size} of ${FEATS.length}.`;
   }

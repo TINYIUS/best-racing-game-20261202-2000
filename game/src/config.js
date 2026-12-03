@@ -6,6 +6,13 @@ export const VIEW_WIDTH = 1280;
 export const VIEW_HEIGHT = 720;
 export const RACE_LAPS = 3;
 
+/**
+ * Target lap, in seconds: the staging autopilot's best lap on this circuit
+ * (Comet S, no upgrades, full 3-lap race, measured — Emberline 1:06.650,
+ * Cinder Coast 1:10.033, Ashwood 1:20.767). The HUD shows it next to BEST
+ * with the live gap, so every lap has something to chase. A faster car or
+ * a garage upgrade can beat it — that is the point.
+ */
 /** World units: 1 unit = 0.5 m, so a lap of ~8,400 units is 4.2 km. */
 export const KMH_PER_SPEED = 1.8;
 
@@ -21,6 +28,7 @@ export const CIRCUITS = [
     name: 'Emberline Circuit',
     tagline: 'Sunset desert · hairpin & esses',
     lengthKm: 3.2,
+    targetLap: 66.650,
     points: [
       [700, 1800], [1500, 1820], [2250, 1780], [2680, 1560], [2820, 1180],
       [2620, 820], [2250, 640], [1880, 780], [1560, 560], [1120, 470],
@@ -49,6 +57,7 @@ export const CIRCUITS = [
     name: 'Cinder Coast',
     tagline: 'Dawn cliffs · two hairpins, one long straight',
     lengthKm: 4.1,
+    targetLap: 70.033,
     points: [
       [600, 700], [1300, 520], [2100, 560], [2750, 720], [3050, 1080],
       [2800, 1480], [2950, 1860], [2300, 2080], [1550, 1920], [950, 2080],
@@ -77,6 +86,7 @@ export const CIRCUITS = [
     name: 'Ashwood Rally',
     tagline: 'Forest dusk · twelve turns, no rest',
     lengthKm: 3.6,
+    targetLap: 80.767,
     points: [
       [800, 700], [1500, 580], [2100, 800], [2580, 620], [2920, 1000],
       [2500, 1380], [2820, 1780], [2100, 2020], [1500, 1760], [1080, 2020],

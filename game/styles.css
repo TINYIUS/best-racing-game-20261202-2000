@@ -19,6 +19,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1a0f2e; fon
 .hud-big { font-size: 34px; font-weight: 800; letter-spacing: 1px; line-height: 1; }
 .hud-pos { font-size: 44px; font-weight: 900; color: #ffd23e; line-height: 1.05; }
 .hud-sub { font-size: 15px; font-weight: 600; opacity: .92; margin-top: 4px; font-variant-numeric: tabular-nums; }
+#hud-target { color: #ffd23e; }
+#hud-delta.ahead { color: #43d17c; }
 .hud-right { position: absolute; top: 14px; right: 18px; text-align: right; }
 .speed-wrap { font-size: 54px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
 .speed-unit { font-size: 16px; font-weight: 700; margin-left: 6px; opacity: .85; }
