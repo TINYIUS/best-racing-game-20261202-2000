@@ -21,7 +21,9 @@
     <div class="hud-right">
       <div class="speed-wrap"><span id="hud-speed">0</span><span class="speed-unit">km/h</span></div>
       <div class="boost-bar"><div id="hud-boost"></div><span>DRIFT BOOST — hold SPACE in a corner</span></div>
+      <div id="tower"></div>
     </div>
+    <div id="hud-circuit">EMBERLINE CIRCUIT</div>
     <div id="hud-lights" class="hidden"><span></span><span></span><span></span></div>
     <div id="hud-msg" class="hidden"></div>
     <canvas id="minimap" width="220" height="150"></canvas>
@@ -32,11 +34,58 @@
     <div class="title-inner">
       <div class="title-kicker">MAKE.FUN RACING BOUNTY</div>
       <h1>EMBERLINE <span>GP</span></h1>
-      <p class="title-sub">Three laps of the Emberline Circuit at sunset. Five rivals. One flag.</p>
+      <p class="title-sub">Three circuits. Six cars. One championship. Pick a track, pick a car, take the flag.</p>
+      <div class="title-row"><span class="credits-label">◈ 200 CREDITS</span><span id="feats-count">0/12 FEATS</span></div>
+      <div id="track-cards"></div>
       <div id="car-cards"></div>
-      <button id="start-btn" type="button">🏁 START RACE</button>
+      <div class="mode-row">
+        <button id="mode-single" class="mode-btn selected" type="button">SINGLE RACE</button>
+        <button id="mode-champ" class="mode-btn" type="button">🏆 CHAMPIONSHIP · 3 ROUNDS</button>
+      </div>
+      <div class="title-btns">
+        <button id="start-btn" type="button">🏁 START RACE</button>
+        <button id="garage-btn" type="button">🔧 GARAGE (G)</button>
+        <button id="feats-btn" type="button">★ FEATS (F)</button>
+      </div>
       <p class="controls">↑ / W accelerate &nbsp;·&nbsp; ↓ / S brake &nbsp;·&nbsp; ← → / A D steer &nbsp;·&nbsp; SPACE drift for boost &nbsp;·&nbsp; P pause &nbsp;·&nbsp; M sound<br>
-      Brake early for the hairpin. Drift the esses. Hit the cyan pads on the straights.</p>
+      Brake early for the hairpin. Drift the esses. Hit the cyan pads on the straights. Win races to earn credits, spend them in the garage.</p>
+    </div>
+  </div>
+
+  <!-- Garage -->
+  <div id="garage-screen" class="overlay hidden">
+    <div class="panel-inner">
+      <h2>🔧 GARAGE</h2>
+      <p class="panel-sub">Spend race credits on real parts. Every part changes how your car drives. <span class="credits-label">◈ 200 CREDITS</span></p>
+      <div id="upgrade-cards"></div>
+      <div class="results-btns"><button id="garage-back" type="button">← BACK TO TITLE</button></div>
+    </div>
+  </div>
+
+  <!-- Feats -->
+  <div id="feats-screen" class="overlay hidden">
+    <div class="panel-inner">
+      <h2>★ FEATS</h2>
+      <p class="panel-sub">Twelve feats to chase, from your first flag to a clean championship. <span id="feats-count2"></span></p>
+      <div id="feats-list"></div>
+      <div class="results-btns"><button id="feats-back" type="button">← BACK TO TITLE</button></div>
+    </div>
+  </div>
+
+  <!-- Championship standings -->
+  <div id="standings-screen" class="overlay hidden">
+    <div class="results-inner">
+      <h2 id="standings-title">CHAMPIONSHIP STANDINGS</h2>
+      <p id="standings-sub" class="panel-sub"></p>
+      <table>
+        <thead><tr><th>POS</th><th>DRIVER</th><th>POINTS</th></tr></thead>
+        <tbody id="standings-body"></tbody>
+      </table>
+      <div class="results-btns">
+        <button id="standings-next" type="button">NEXT ROUND →</button>
+        <button id="standings-garage" type="button">🔧 GARAGE</button>
+        <button id="standings-title-btn" type="button">TITLE</button>
+      </div>
     </div>
   </div>
 
@@ -48,7 +97,9 @@
         <thead><tr><th>POS</th><th>DRIVER</th><th>TIME</th><th>GAP</th><th>BEST LAP</th></tr></thead>
         <tbody id="results-body"></tbody>
       </table>
+      <p id="results-rewards" class="rewards-line"></p>
       <div class="results-btns">
+        <button id="next-btn" class="hidden" type="button">STANDINGS →</button>
         <button id="again-btn" type="button">↻ RACE AGAIN (R)</button>
         <button id="title-btn" type="button">CHANGE CAR</button>
       </div>

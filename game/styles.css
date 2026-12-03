@@ -7,6 +7,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1a0f2e; fon
 
 /* ---- HUD ---- */
 #hud { position: absolute; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.7); }
+#hud-circuit { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); font-size: 14px; font-weight: 800; letter-spacing: 2px; opacity: .95; }
+#tower { margin-top: 12px; width: 230px; margin-left: auto; background: rgba(10, 12, 20, .5); border: 1px solid rgba(255,255,255,.25); border-radius: 10px; padding: 6px 10px; text-align: left; }
+.tower-row { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.tower-row.you { color: #ffd23e; }
+.tower-pos { width: 24px; opacity: .85; }
+.tower-name { flex: 1; }
+.tower-gap { opacity: .85; font-size: 12px; }
+#tower .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .hud-left { position: absolute; top: 16px; left: 18px; }
 .hud-big { font-size: 34px; font-weight: 800; letter-spacing: 1px; line-height: 1; }
 .hud-pos { font-size: 44px; font-weight: 900; color: #ffd23e; line-height: 1.05; }
@@ -27,21 +35,57 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1a0f2e; fon
 
 /* ---- Overlays ---- */
 .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(16, 8, 32, .55); backdrop-filter: blur(2px); }
-.title-inner { text-align: center; color: #fff; max-width: 860px; padding: 20px; }
+.title-inner { text-align: center; color: #fff; max-width: 1120px; padding: 16px; }
 .title-kicker { font-size: 13px; font-weight: 800; letter-spacing: 5px; color: #ffd23e; }
-.title-inner h1 { font-size: 84px; margin: 6px 0 2px; font-weight: 900; letter-spacing: 2px; text-shadow: 0 4px 0 #7a2d5e, 0 10px 30px rgba(0,0,0,.6); }
+.title-inner h1 { font-size: 62px; margin: 4px 0 2px; font-weight: 900; letter-spacing: 2px; text-shadow: 0 4px 0 #7a2d5e, 0 10px 30px rgba(0,0,0,.6); }
 .title-inner h1 span { color: #19c2e6; }
-.title-sub { font-size: 18px; opacity: .95; margin: 4px 0 20px; }
-#car-cards { display: flex; gap: 14px; justify-content: center; margin-bottom: 22px; }
-.car-card { width: 240px; text-align: left; background: rgba(20, 16, 36, .85); border: 2px solid rgba(255,255,255,.25); border-radius: 14px; color: #fff; padding: 14px 16px; cursor: pointer; font-family: inherit; position: relative; }
+.title-sub { font-size: 17px; opacity: .95; margin: 2px 0 10px; }
+.title-row { display: flex; gap: 18px; justify-content: center; font-size: 14px; font-weight: 800; letter-spacing: 1px; color: #ffd23e; margin-bottom: 10px; }
+#track-cards { display: flex; gap: 12px; justify-content: center; margin-bottom: 14px; }
+.track-card { width: 300px; text-align: left; background: rgba(20, 16, 36, .85); border: 2px solid rgba(255,255,255,.25); border-radius: 14px; color: #fff; padding: 12px 16px; cursor: pointer; font-family: inherit; }
+.track-card:hover { border-color: #ffd23e; }
+.track-card.selected { border-color: #19c2e6; box-shadow: 0 0 0 2px #19c2e6, 0 8px 26px rgba(0,0,0,.5); }
+.track-card b { display: block; font-size: 18px; }
+.track-tag { display: block; font-size: 12px; opacity: .75; margin: 2px 0 6px; }
+.track-len { display: block; font-size: 11px; font-weight: 700; color: #ffd23e; }
+#car-cards { display: flex; gap: 10px; justify-content: center; margin-bottom: 16px; flex-wrap: wrap; }
+.car-card { width: 168px; text-align: left; background: rgba(20, 16, 36, .85); border: 2px solid rgba(255,255,255,.25); border-radius: 14px; color: #fff; padding: 10px 12px; cursor: pointer; font-family: inherit; position: relative; }
 .car-card:hover { border-color: #ffd23e; }
 .car-card.selected { border-color: #19c2e6; box-shadow: 0 0 0 2px #19c2e6, 0 8px 26px rgba(0,0,0,.5); }
-.car-swatch { display: inline-block; width: 46px; height: 14px; border-radius: 7px; vertical-align: middle; margin-right: 8px; }
-.car-card b { font-size: 19px; }
-.car-maker { display: block; font-size: 12px; opacity: .7; margin: 2px 0 8px; }
-.car-blurb { display: block; font-size: 13px; line-height: 1.35; min-height: 36px; }
-.car-stats { display: block; font-size: 11px; font-weight: 700; color: #ffd23e; margin-top: 8px; white-space: nowrap; }
-.car-key { position: absolute; top: 10px; right: 12px; font-size: 12px; font-weight: 800; opacity: .55; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; padding: 1px 7px; }
+.car-swatch { display: inline-block; width: 40px; height: 13px; border-radius: 7px; vertical-align: middle; margin-right: 6px; }
+.car-card b { font-size: 16px; }
+.car-maker { display: block; font-size: 11px; opacity: .7; margin: 2px 0 6px; }
+.car-blurb { display: block; font-size: 12px; line-height: 1.3; min-height: 32px; }
+.car-stats { display: block; font-size: 10px; font-weight: 700; color: #ffd23e; margin-top: 6px; line-height: 1.5; }
+.car-key { position: absolute; top: 8px; right: 10px; font-size: 11px; font-weight: 800; opacity: .55; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; padding: 1px 6px; }
+.mode-row { display: flex; gap: 12px; justify-content: center; margin-bottom: 16px; }
+.mode-btn { font-family: inherit; font-size: 15px; font-weight: 800; letter-spacing: 1px; color: #fff; background: rgba(20, 16, 36, .85); border: 2px solid rgba(255,255,255,.3); border-radius: 10px; padding: 10px 22px; cursor: pointer; }
+.mode-btn.selected { border-color: #ffd23e; color: #ffd23e; box-shadow: 0 0 0 2px #ffd23e; }
+.title-btns { display: flex; gap: 12px; justify-content: center; align-items: center; }
+#garage-btn, #feats-btn { pointer-events: auto; font-family: inherit; font-size: 17px; font-weight: 800; color: #fff; background: rgba(20, 16, 36, .85); border: 2px solid rgba(255,255,255,.4); border-radius: 12px; padding: 13px 22px; cursor: pointer; }
+#garage-btn:hover, #feats-btn:hover { border-color: #ffd23e; }
+.panel-inner { text-align: center; color: #fff; background: rgba(20, 16, 36, .92); border: 2px solid rgba(255,255,255,.25); border-radius: 18px; padding: 24px 32px; max-width: 980px; max-height: 92vh; overflow-y: auto; }
+.panel-inner h2 { font-size: 30px; margin: 0 0 6px; }
+.panel-sub { font-size: 14px; opacity: .9; margin: 0 0 16px; }
+.panel-sub .credits-label { color: #ffd23e; font-weight: 800; }
+#upgrade-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+.upgrade-card { background: rgba(255,255,255,.07); border: 2px solid rgba(255,255,255,.2); border-radius: 12px; padding: 12px; text-align: left; }
+.upgrade-card.owned { border-color: #43d17c; }
+.upgrade-card b { display: block; font-size: 15px; }
+.upgrade-desc { display: block; font-size: 12px; opacity: .8; margin: 4px 0 10px; min-height: 30px; }
+.upgrade-card button { font-family: inherit; font-size: 13px; font-weight: 800; color: #1a0f2e; background: #ffd23e; border: none; border-radius: 8px; padding: 8px 12px; cursor: pointer; width: 100%; }
+.upgrade-card button:disabled { background: rgba(255,255,255,.25); color: rgba(255,255,255,.7); cursor: default; }
+.upgrade-card.owned button:disabled { background: #43d17c; color: #062b14; }
+#feats-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 18px; text-align: left; margin-bottom: 18px; }
+.feat-row { display: flex; gap: 10px; align-items: baseline; font-size: 14px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.05); opacity: .6; }
+.feat-row.unlocked { opacity: 1; background: rgba(255, 210, 62, .12); }
+.feat-mark { color: #ffd23e; font-size: 16px; }
+.feat-row b { min-width: 150px; }
+.feat-row span:last-child { opacity: .85; font-size: 13px; }
+.rewards-line { font-size: 15px; font-weight: 700; color: #ffd23e; margin: 14px 0 0; }
+#standings-sub { font-size: 15px; opacity: .9; margin: 0 0 14px; }
+#next-btn, #standings-next, #standings-garage, #standings-title-btn, #garage-back, #feats-back { pointer-events: auto; font-family: inherit; font-size: 18px; font-weight: 900; letter-spacing: 1px; color: #1a0f2e; background: #ffd23e; border: none; border-radius: 12px; padding: 14px 26px; cursor: pointer; box-shadow: 0 6px 0 #b98a00, 0 10px 24px rgba(0,0,0,.45); }
+#standings-garage, #standings-title-btn, #garage-back, #feats-back { background: rgba(255,255,255,.9); box-shadow: 0 6px 0 rgba(0,0,0,.35); }
 #start-btn, #again-btn, #title-btn { pointer-events: auto; font-family: inherit; font-size: 22px; font-weight: 900; letter-spacing: 1px; color: #1a0f2e; background: #ffd23e; border: none; border-radius: 12px; padding: 14px 34px; cursor: pointer; box-shadow: 0 6px 0 #b98a00, 0 10px 24px rgba(0,0,0,.45); }
 #start-btn:hover, #again-btn:hover { background: #ffe066; }
 #title-btn { background: rgba(255,255,255,.9); box-shadow: 0 6px 0 rgba(0,0,0,.35); font-size: 18px; }

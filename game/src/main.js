@@ -1,7 +1,12 @@
-// Emberline GP — the game itself: states, the race, the loop and the HUD.
-// One clear job: own the race from the title screen to the results table.
+// Emberline GP — the game itself: states, the race, the championship, the
+// garage, the feats and the HUD. One clear job: own the race from the title
+// screen to the results table, and the championship from round one to the flag.
 
-import { CORNERS, COUNTDOWN, KMH_PER_SPEED, PLAYER_CARS, RACE_LAPS, RIVALS, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
+import {
+  CHAMPIONSHIP_POINTS, CIRCUITS, COUNTDOWN, CREDITS_FOR_POSITION,
+  FASTEST_LAP_BONUS, FEATS, KMH_PER_SPEED, PLAYER_CARS, RACE_LAPS, RIVALS,
+  STARTING_CREDITS, UPGRADES, VIEW_HEIGHT, VIEW_WIDTH,
+} from './config.js';
 import { collideCars, driveAI, makeCar, mulberry32, stepCar } from './cars.js';
 import { SoundEngine } from './audio.js';
 import { Input } from './input.js';
@@ -24,6 +29,25 @@ function formatGap(seconds) {
   return `+${seconds.toFixed(3)}`;
 }
 
+/** Read a saved JSON value, or the fallback when storage is unavailable. */
+function loadSaved(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Save a JSON value; a browser that refuses storage just plays on in memory. */
+function saveValue(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage refused: the session keeps playing, nothing is lost mid-race */
+  }
+}
+
 export class Game {
   constructor() {
     this.canvas = document.getElementById('game');
@@ -34,11 +58,14 @@ export class Game {
     this.input = new Input();
     this.input.attach();
     this.sound = new SoundEngine();
-    this.track = buildTrack();
-    this.corners = CORNERS;
+    this.circuitIndex = 0;
+    this.circuit = CIRCUITS[0];
+    this.track = buildTrack(this.circuit);
+    this.corners = this.circuit.corners;
     this.camera = makeCamera();
     this.state = 'title';
     this.selectedCar = 0;
+    this.mode = 'single';
     this.frame = 0;
     this.raceTime = 0;
     this.countdownT = 0;
@@ -46,7 +73,7 @@ export class Game {
     this.particles = [];
     this.skids = [];
     this.rng = mulberry32(20261203);
-    this.scenery = buildScenery(this.track, mulberry32(77));
+    this.scenery = buildScenery(this.track, mulberry32(77), this.circuit.theme);
     this.cars = [];
     this.player = null;
     this.message = '';
@@ -56,24 +83,68 @@ export class Game {
     this.accumulator = 0;
     this.lastNow = performance.now();
     this.autoDrive = false;
+    // Garage, championship and feats: saved across visits, in memory when
+    // the browser refuses storage.
+    this.credits = loadSaved('emberline-credits', STARTING_CREDITS);
+    this.upgradesOwned = new Set(loadSaved('emberline-upgrades', []));
+    this.featsUnlocked = new Set(loadSaved('emberline-feats', []));
+    this.career = loadSaved('emberline-career', { wins: 0, podiums: 0, races: 0, streak: 0 });
+    this.champ = { round: 0, points: {} };
+    this.raceStats = this.freshRaceStats();
+    this.rewardsAwarded = false;
+    this.lastRaceRows = [];
     this.buildTitleCards();
+    this.buildTrackCards();
+    this.buildUpgradeCards();
+    this.buildFeatList();
     this.bindButtons();
+    this.updateCreditsLabels();
     this.resetToGrid();
     if (SHOT_PARAM) {
       // A staged screenshot: play the scene forward, draw one frame, stop.
       const screen = stageShot(SHOT_PARAM, this);
-      this.state = screen === 'title' ? 'title' : screen === 'finished' ? 'finished' : 'racing';
+      this.state = screen;
       if (screen !== 'title') this.snapCamera();
       this.updateHUD();
       this.render();
-      if (this.state === 'title') this.showTitle();
-      if (this.state === 'finished') this.showResults();
+      if (screen === 'title') this.showTitle();
+      if (screen === 'finished') this.showResults();
+      if (screen === 'standings') this.showStandings();
+      if (screen === 'garage') this.showGarage();
       document.title = `Emberline GP — shot ${SHOT_PARAM}`;
       return;
     }
     this.showTitle();
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
+  }
+
+  /** Zeroed per-race numbers the feats are checked from. */
+  freshRaceStats() {
+    return {
+      driftTime: 0, padsHit: 0, boostsFired: 0, overtakes: 0,
+      collisions: 0, collisionCooldown: 0, offTrackTime: 0,
+      wasLastAtLapOne: false, lastPosition: 6,
+    };
+  }
+
+  /** The garage's stat bonus for the player's car, summed from owned parts. */
+  playerMods() {
+    const mods = { topSpeed: 0, accel: 0, grip: 0, brake: 0, charge: 0 };
+    for (const part of UPGRADES) {
+      if (!this.upgradesOwned.has(part.id)) continue;
+      for (const key of ['topSpeed', 'accel', 'grip', 'brake', 'charge']) {
+        mods[key] += part[key] || 0;
+      }
+    }
+    return mods;
+  }
+
+  saveGarage() {
+    saveValue('emberline-credits', this.credits);
+    saveValue('emberline-upgrades', [...this.upgradesOwned]);
+    saveValue('emberline-feats', [...this.featsUnlocked]);
+    saveValue('emberline-career', this.career);
   }
 
   // ---- race setup -------------------------------------------------------
@@ -86,6 +157,19 @@ export class Game {
     this.camera.scale = 0.85;
   }
 
+  /** Switch circuits: new road, new corners, new scenery, same grid. */
+  selectCircuit(i) {
+    this.circuitIndex = i;
+    this.circuit = CIRCUITS[i];
+    this.track = buildTrack(this.circuit);
+    this.corners = this.circuit.corners;
+    this.scenery = buildScenery(this.track, mulberry32(77 + i), this.circuit.theme);
+    this.resetToGrid();
+    [...document.getElementById('track-cards').children].forEach((card, j) => {
+      card.classList.toggle('selected', j === i);
+    });
+  }
+
   resetToGrid() {
     this.rng = mulberry32(20261203);
     this.cars = [];
@@ -95,8 +179,10 @@ export class Game {
     this.countdownT = 0;
     this.countdownStage = 0;
     this.finishDelay = 0;
+    this.raceStats = this.freshRaceStats();
+    this.rewardsAwarded = false;
     const playerDef = PLAYER_CARS[this.selectedCar];
-    this.player = makeCar(playerDef, this.track, 5, true);
+    this.player = makeCar(playerDef, this.track, 5, true, this.playerMods());
     this.cars.push(this.player);
     RIVALS.forEach((def, i) => this.cars.push(makeCar(def, this.track, i, false)));
     this.state = 'title';
@@ -113,6 +199,25 @@ export class Game {
     this.hideOverlays();
     if (!silent) this.sound.ensure();
     this.setMessage('GET READY', 2);
+  }
+
+  /** A championship: three rounds, one on each circuit, points after each. */
+  startChampionship(carIndex) {
+    this.mode = 'champ';
+    this.champ = { round: 0, points: {} };
+    // Six drivers race the championship: the player's pick and the five rivals.
+    for (const name of [PLAYER_CARS[carIndex].name, ...RIVALS.map((r) => r.name)]) {
+      this.champ.points[name] = 0;
+    }
+    this.selectCircuit(0);
+    this.startRace(carIndex);
+  }
+
+  /** The next championship round, on the next circuit. */
+  startNextChampRound() {
+    this.champ.round += 1;
+    this.selectCircuit(this.champ.round);
+    this.startRace(this.selectedCar);
   }
 
   skipCountdown() {
@@ -145,9 +250,17 @@ export class Game {
     }
     collideCars(this.cars).forEach(([a, b]) => {
       this.addSparks((a.x + b.x) / 2, (a.y + b.y) / 2);
-      if (a.isPlayer || b.isPlayer) this.sound.thud();
+      if (a.isPlayer || b.isPlayer) {
+        this.sound.thud();
+        if (this.raceStats.collisionCooldown <= 0) {
+          this.raceStats.collisions += 1;
+          this.raceStats.collisionCooldown = 1;
+        }
+      }
     });
+    if (this.raceStats.collisionCooldown > 0) this.raceStats.collisionCooldown -= dt;
     this.rankCars();
+    this.trackRaceStats(dt);
     this.updateEffects(dt);
     // The player finishing ends the race shortly after, so the flag moment reads.
     if (this.player.finished && this.state === 'racing') {
@@ -160,13 +273,28 @@ export class Game {
     }
   }
 
+  /** Per-race feat numbers: drifts, overtakes and time off the asphalt. */
+  trackRaceStats(dt) {
+    const s = this.raceStats;
+    const player = this.player;
+    if (player.drifting) s.driftTime += dt;
+    if (player.offTrack) s.offTrackTime += dt;
+    if (player.position < s.lastPosition) s.overtakes += s.lastPosition - player.position;
+    s.lastPosition = player.position;
+    if (player.lap === 1 && player.position === 6) s.wasLastAtLapOne = true;
+  }
+
   handleEvents(car, events, dt) {
     if (events.smoke) this.addSmoke(car, 2);
     if (events.dust) this.addDust(car, 2);
     if (events.pad) {
       this.addSparks(car.x, car.y);
-      if (car.isPlayer) this.setMessage('BOOST!', 0.8);
+      if (car.isPlayer) {
+        this.raceStats.padsHit += 1;
+        this.setMessage('BOOST!', 0.8);
+      }
     }
+    if (events.boost && car.isPlayer) this.raceStats.boostsFired += 1;
     if (events.crossed === 1) {
       car.crossings = (car.crossings ?? 0) + 1;
       if (car.crossings === 1) {
@@ -309,7 +437,8 @@ export class Game {
       this.setMessage(this.muted ? 'SOUND OFF' : 'SOUND ON', 1);
     }
     if (this.state === 'title' && (this.input.wasPressed('Enter') || this.input.wasPressed('NumpadEnter'))) {
-      this.startRace(this.selectedCar);
+      if (this.mode === 'champ') this.startChampionship(this.selectedCar);
+      else this.startRace(this.selectedCar);
     }
     if (this.state === 'finished' && (this.input.wasPressed('KeyR') || this.input.wasPressed('Enter'))) {
       this.startRace(this.selectedCar);
@@ -322,9 +451,14 @@ export class Game {
       document.getElementById('pause-screen').classList.add('hidden');
     }
     if (this.state === 'title') {
-      if (this.input.wasPressed('Digit1')) this.selectCar(0);
-      if (this.input.wasPressed('Digit2')) this.selectCar(1);
-      if (this.input.wasPressed('Digit3')) this.selectCar(2);
+      for (let i = 0; i < PLAYER_CARS.length; i += 1) {
+        if (this.input.wasPressed(`Digit${i + 1}`)) this.selectCar(i);
+      }
+      if (this.input.wasPressed('KeyG')) this.showGarage();
+      if (this.input.wasPressed('KeyF')) this.showFeats();
+    }
+    if ((this.state === 'garage' || this.state === 'feats') && this.input.wasPressed('Escape')) {
+      this.showTitle();
     }
   }
 
@@ -355,6 +489,16 @@ export class Game {
     document.getElementById('hud-speed').textContent = String(Math.round(Math.abs(player.speed) * KMH_PER_SPEED));
     document.getElementById('hud-boost').style.width = `${Math.round(player.boostMeter * 100)}%`;
     document.getElementById('hud-boost').classList.toggle('ready', player.boostMeter > 0.35);
+    document.getElementById('hud-circuit').textContent = this.mode === 'champ'
+      ? `${this.circuit.name.toUpperCase()} · ROUND ${this.champ.round + 1}/3`
+      : `${this.circuit.name.toUpperCase()} · SINGLE RACE`;
+    // The live tower: every driver, in order, with the gap to the leader.
+    const ordered = [...this.cars].sort((a, b) => a.position - b.position);
+    const leader = ordered[0];
+    document.getElementById('tower').innerHTML = ordered.map((car) => {
+      const gap = car === leader ? 'LEADER' : `+${Math.round((leader.totalProgress - car.totalProgress) * 0.5)}m`;
+      return `<div class="tower-row${car.isPlayer ? ' you' : ''}"><span class="tower-pos">P${car.position}</span><span class="dot" style="background:${car.color}"></span><span class="tower-name">${car.name}</span><span class="tower-gap">${gap}</span></div>`;
+    }).join('');
     const msg = document.getElementById('hud-msg');
     if (this.message) {
       msg.textContent = this.message;
@@ -377,6 +521,15 @@ export class Game {
     }
   }
 
+  updateCreditsLabels() {
+    for (const el of document.querySelectorAll('.credits-label')) {
+      el.textContent = `◈ ${this.credits} CREDITS`;
+    }
+    document.getElementById('feats-count').textContent = `${this.featsUnlocked.size}/${FEATS.length} FEATS`;
+    const count2 = document.getElementById('feats-count2');
+    if (count2) count2.textContent = `Unlocked ${this.featsUnlocked.size} of ${FEATS.length}.`;
+  }
+
   buildTitleCards() {
     const wrap = document.getElementById('car-cards');
     PLAYER_CARS.forEach((car, i) => {
@@ -397,6 +550,23 @@ export class Game {
     this.selectCar(0);
   }
 
+  buildTrackCards() {
+    const wrap = document.getElementById('track-cards');
+    CIRCUITS.forEach((circuit, i) => {
+      const card = document.createElement('button');
+      card.className = 'track-card';
+      card.type = 'button';
+      card.innerHTML = `<b>${circuit.name}</b><span class="track-tag">${circuit.tagline}</span>
+        <span class="track-len">${circuit.lengthKm.toFixed(1)} km · ${circuit.corners.length - 1} named corners · ${RACE_LAPS} laps</span>`;
+      card.addEventListener('click', () => {
+        this.sound.ensure();
+        this.selectCircuit(i);
+      });
+      wrap.appendChild(card);
+    });
+    this.selectCircuit(0);
+  }
+
   selectCar(i) {
     this.selectedCar = i;
     [...document.getElementById('car-cards').children].forEach((card, j) => {
@@ -404,11 +574,112 @@ export class Game {
     });
   }
 
+  selectMode(mode) {
+    this.mode = mode;
+    document.getElementById('mode-single').classList.toggle('selected', mode === 'single');
+    document.getElementById('mode-champ').classList.toggle('selected', mode === 'champ');
+    document.getElementById('start-btn').textContent = mode === 'champ'
+      ? '🏁 START CHAMPIONSHIP'
+      : '🏁 START RACE';
+  }
+
+  /** The garage: eight upgrades, bought with race credits, each a real stat change. */
+  buildUpgradeCards() {
+    const wrap = document.getElementById('upgrade-cards');
+    wrap.innerHTML = '';
+    UPGRADES.forEach((part) => {
+      const owned = this.upgradesOwned.has(part.id);
+      const card = document.createElement('div');
+      card.className = `upgrade-card${owned ? ' owned' : ''}`;
+      card.innerHTML = `<b>${part.name}</b><span class="upgrade-desc">${part.desc}</span>
+        <button type="button" ${owned || this.credits < part.cost ? 'disabled' : ''}>${owned ? '✓ INSTALLED' : `BUY · ◈ ${part.cost}`}</button>`;
+      card.querySelector('button').addEventListener('click', () => this.buyUpgrade(part.id));
+      wrap.appendChild(card);
+    });
+  }
+
+  buyUpgrade(id) {
+    const part = UPGRADES.find((u) => u.id === id);
+    if (!part || this.upgradesOwned.has(id) || this.credits < part.cost) return;
+    this.credits -= part.cost;
+    this.upgradesOwned.add(id);
+    this.saveGarage();
+    this.buildUpgradeCards();
+    this.updateCreditsLabels();
+    this.sound.ensure();
+    this.sound.lapChime();
+  }
+
+  /** The feats board: twelve feats, each with its unlocked state. */
+  buildFeatList() {
+    const wrap = document.getElementById('feats-list');
+    wrap.innerHTML = '';
+    FEATS.forEach((feat) => {
+      const unlocked = this.featsUnlocked.has(feat.id);
+      const row = document.createElement('div');
+      row.className = `feat-row${unlocked ? ' unlocked' : ''}`;
+      row.innerHTML = `<span class="feat-mark">${unlocked ? '★' : '☆'}</span><b>${feat.name}</b><span>${feat.desc}</span>`;
+      wrap.appendChild(row);
+    });
+  }
+
+  /** Unlock a feat once, and flash its name so the player notices. */
+  unlockFeat(id) {
+    if (this.featsUnlocked.has(id)) return;
+    this.featsUnlocked.add(id);
+    this.saveGarage();
+    const feat = FEATS.find((f) => f.id === id);
+    if (feat) this.setMessage(`★ FEAT: ${feat.name.toUpperCase()}`, 2.5);
+  }
+
+  /** Check every feat against this race's real numbers and the career totals. */
+  checkFeats(rows) {
+    const s = this.raceStats;
+    const player = this.player;
+    const fastest = rows.reduce((best, car) => (!best || (car.bestLap && car.bestLap < best.bestLap) ? car : best), null);
+    if (player.position === 1) this.unlockFeat('first-win');
+    if (player.position <= 3) this.unlockFeat('podium');
+    if (fastest === player && player.bestLap) this.unlockFeat('fastest-lap');
+    if (s.collisions === 0) this.unlockFeat('clean-race');
+    if (s.driftTime >= 10) this.unlockFeat('drift-king');
+    if (s.padsHit >= 6) this.unlockFeat('pad-runner');
+    if (s.overtakes >= 5) this.unlockFeat('overtake-artist');
+    if (s.boostsFired >= 5) this.unlockFeat('boost-chain');
+    if (s.offTrackTime <= 0.01) this.unlockFeat('off-track-free');
+    if (this.career.wins >= 3) this.unlockFeat('hat-trick');
+    if (this.career.streak >= 3) this.unlockFeat('podium-streak');
+    if (this.mode === 'champ' && this.champ.round === CIRCUITS.length - 1) {
+      const leader = Object.entries(this.champ.points).sort((a, b) => b[1] - a[1])[0];
+      if (leader && leader[0] === player.name) this.unlockFeat('champ-win');
+    }
+    this.buildFeatList();
+    this.updateCreditsLabels();
+  }
+
   bindButtons() {
-    document.getElementById('start-btn').addEventListener('click', () => this.startRace(this.selectedCar));
+    document.getElementById('mode-single').addEventListener('click', () => this.selectMode('single'));
+    document.getElementById('mode-champ').addEventListener('click', () => this.selectMode('champ'));
+    document.getElementById('start-btn').addEventListener('click', () => {
+      if (this.mode === 'champ') this.startChampionship(this.selectedCar);
+      else this.startRace(this.selectedCar);
+    });
+    document.getElementById('garage-btn').addEventListener('click', () => this.showGarage());
+    document.getElementById('feats-btn').addEventListener('click', () => this.showFeats());
+    document.getElementById('garage-back').addEventListener('click', () => this.showTitle());
+    document.getElementById('feats-back').addEventListener('click', () => this.showTitle());
     document.getElementById('again-btn').addEventListener('click', () => this.startRace(this.selectedCar));
+    document.getElementById('next-btn').addEventListener('click', () => this.showStandings());
     document.getElementById('title-btn').addEventListener('click', () => {
+      this.mode = 'single';
+      this.selectMode('single');
+      this.selectCircuit(0);
       this.resetToGrid();
+      this.showTitle();
+    });
+    document.getElementById('standings-garage').addEventListener('click', () => this.showGarage());
+    document.getElementById('standings-title-btn').addEventListener('click', () => {
+      this.mode = 'single';
+      this.selectMode('single');
       this.showTitle();
     });
     this.canvas.addEventListener('mousedown', () => this.sound.ensure());
@@ -419,12 +690,59 @@ export class Game {
     document.getElementById('title-screen').classList.remove('hidden');
     document.getElementById('results-screen').classList.add('hidden');
     document.getElementById('pause-screen').classList.add('hidden');
+    document.getElementById('garage-screen').classList.add('hidden');
+    document.getElementById('feats-screen').classList.add('hidden');
+    document.getElementById('standings-screen').classList.add('hidden');
+  }
+
+  showGarage() {
+    this.state = 'garage';
+    this.buildUpgradeCards();
+    this.updateCreditsLabels();
+    document.getElementById('garage-screen').classList.remove('hidden');
+    document.getElementById('title-screen').classList.add('hidden');
+    document.getElementById('standings-screen').classList.add('hidden');
+  }
+
+  showFeats() {
+    this.state = 'feats';
+    this.buildFeatList();
+    this.updateCreditsLabels();
+    document.getElementById('feats-screen').classList.remove('hidden');
+    document.getElementById('title-screen').classList.add('hidden');
   }
 
   hideOverlays() {
     document.getElementById('title-screen').classList.add('hidden');
     document.getElementById('results-screen').classList.add('hidden');
     document.getElementById('pause-screen').classList.add('hidden');
+    document.getElementById('garage-screen').classList.add('hidden');
+    document.getElementById('feats-screen').classList.add('hidden');
+    document.getElementById('standings-screen').classList.add('hidden');
+  }
+
+  /** Pay the race out: credits by position, fastest-lap bonus, championship points. */
+  awardRaceRewards(rows) {
+    if (this.rewardsAwarded) return;
+    this.rewardsAwarded = true;
+    const player = this.player;
+    const pos = player.position;
+    let earned = CREDITS_FOR_POSITION[pos - 1] ?? 0;
+    const fastest = rows.reduce((best, car) => (!best || (car.bestLap && car.bestLap < best.bestLap) ? car : best), null);
+    const fastestBonus = fastest === player && player.bestLap ? FASTEST_LAP_BONUS : 0;
+    earned += fastestBonus;
+    this.credits += earned;
+    this.career.races += 1;
+    if (pos === 1) this.career.wins += 1;
+    if (pos <= 3) this.career.streak += 1;
+    else this.career.streak = 0;
+    if (this.mode === 'champ') {
+      for (const [i, car] of rows.entries()) {
+        this.champ.points[car.name] = (this.champ.points[car.name] ?? 0) + CHAMPIONSHIP_POINTS[i];
+      }
+    }
+    this.saveGarage();
+    return { earned, fastestBonus, pos };
   }
 
   showResults() {
@@ -434,6 +752,9 @@ export class Game {
       if (b.finished) return 1;
       return b.totalProgress - a.totalProgress;
     });
+    this.lastRaceRows = rows;
+    const rewards = this.awardRaceRewards(rows);
+    this.checkFeats(rows);
     const winner = rows[0];
     document.getElementById('results-title').textContent = this.player.position === 1
       ? '🏁 YOU WIN THE EMBERLINE GP!'
@@ -450,7 +771,47 @@ export class Game {
       row.innerHTML = `<td>P${i + 1}</td><td><span class="dot" style="background:${car.color}"></span>${car.name}${car.isPlayer ? ' (YOU)' : ''}</td><td>${time}</td><td>${gap}</td><td>${formatTime(car.bestLap)}</td>`;
       body.appendChild(row);
     });
+    const line = document.getElementById('results-rewards');
+    const champNote = this.mode === 'champ'
+      ? ` · +${CHAMPIONSHIP_POINTS[rewards.pos - 1]} championship points`
+      : '';
+    line.textContent = `You earn ◈ ${rewards.earned} credits${rewards.fastestBonus ? ` (includes ◈ ${rewards.fastestBonus} fastest-lap bonus)` : ''}${champNote}. Balance: ◈ ${this.credits}.`;
+    document.getElementById('next-btn').classList.toggle('hidden', this.mode !== 'champ');
+    document.getElementById('again-btn').textContent = this.mode === 'champ' ? '↻ RE-RACE THIS ROUND' : '↻ RACE AGAIN (R)';
     document.getElementById('results-screen').classList.remove('hidden');
+  }
+
+  /** The championship table after a round: points, and the road to the title. */
+  showStandings() {
+    this.state = 'standings';
+    const entries = Object.entries(this.champ.points).sort((a, b) => b[1] - a[1]);
+    const leader = entries[0];
+    const lastRound = this.champ.round >= CIRCUITS.length - 1;
+    const playerEntry = entries.find(([name]) => name === this.player.name);
+    const playerRank = entries.indexOf(playerEntry) + 1;
+    document.getElementById('standings-title').textContent = lastRound
+      ? (leader[0] === this.player.name ? '🏆 YOU ARE THE EMBERLINE CHAMPION!' : `🏆 ${leader[0].toUpperCase()} WINS THE CHAMPIONSHIP`)
+      : `CHAMPIONSHIP STANDINGS — AFTER ROUND ${this.champ.round + 1}/3`;
+    document.getElementById('standings-sub').textContent = lastRound
+      ? `Final points · you finish P${playerRank} with ${playerEntry[1]} points`
+      : `You are P${playerRank} with ${playerEntry[1]} points · next: ${CIRCUITS[this.champ.round + 1].name}`;
+    const body = document.getElementById('standings-body');
+    body.innerHTML = '';
+    entries.forEach(([name, points], i) => {
+      const car = this.cars.find((c) => c.name === name);
+      const row = document.createElement('tr');
+      if (name === this.player.name) row.className = 'you';
+      row.innerHTML = `<td>P${i + 1}</td><td><span class="dot" style="background:${car ? car.color : '#888'}"></span>${name}${name === this.player.name ? ' (YOU)' : ''}</td><td>${points} pts</td>`;
+      body.appendChild(row);
+    });
+    document.getElementById('standings-next').textContent = lastRound
+      ? '↻ RACE THE CHAMPIONSHIP AGAIN'
+      : `NEXT ROUND: ${CIRCUITS[this.champ.round + 1].name.toUpperCase()} →`;
+    document.getElementById('standings-next').onclick = lastRound
+      ? () => this.startChampionship(this.selectedCar)
+      : () => this.startNextChampRound();
+    document.getElementById('results-screen').classList.add('hidden');
+    document.getElementById('standings-screen').classList.remove('hidden');
   }
 }
 

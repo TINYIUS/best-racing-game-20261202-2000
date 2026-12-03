@@ -6,7 +6,9 @@
 // the summary the judge reads, with the vendored make.fun library. Emberline GP:
 // race three laps of the Emberline Circuit at sunset against five rivals, in one
 // of three cars that drive differently — the balanced Comet S, the rapid Falcon GT
-// or the grippy Badger 4x4. Brake early for the Ember Hairpin, drift the esses
+// or the grippy Badger 4x4 — plus three more picks, three circuits, a 3-round
+// championship with points, a garage of eight upgrades bought with race
+// credits, and twelve feats to chase. Brake early for the Ember Hairpin, drift the esses
 // to charge a boost, ride the cyan pads on the straights, and mind the slipstream:
 // the field is rubber-banded to stay close for the whole race. Win by taking the
 // chequered flag first; lose the race if the field beats you to it. Screenshots

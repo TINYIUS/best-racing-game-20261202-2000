@@ -1,26 +1,46 @@
 // Emberline GP — everything the eye sees: the desert, the circuit, the cars,
 // the smoke and the skid marks. One clear job: draw the world each frame.
 
-import { BOOST_PADS, TRACK_HALF_WIDTH } from './config.js';
+import { TRACK_HALF_WIDTH } from './config.js';
 import { mulberry32 } from './cars.js';
 import { pointAtDistance } from './track.js';
 
-const SKY_TOP = '#2b1a4d';
-const SKY_BOTTOM = '#ff7a3c';
-const GROUND = '#c98a4b';
-const GROUND_DARK = '#b5773a';
 const ASPHALT = '#33363e';
 const ASPHALT_LIGHT = '#3d414c';
 const EDGE_LINE = '#f5efe0';
 
+const THEMES = {
+  desert: {
+    skyTop: '#2b1a4d', skyMid: '#7a2d5e', skyBottom: '#ff7a3c',
+    ground: '#c98a4b', groundDark: '#b5773a', sun: 'rgba(255, 214, 130, 0.85)',
+    dotDark: 'rgba(120, 70, 25, 0.35)', dotLight: 'rgba(255, 220, 160, 0.3)',
+    dust: 'rgba(198, 138, 75, 0.55)',
+  },
+  coast: {
+    skyTop: '#12264d', skyMid: '#2e5f8a', skyBottom: '#f2a65e',
+    ground: '#8a7a5c', groundDark: '#6f6248', sun: 'rgba(255, 226, 160, 0.9)',
+    dotDark: 'rgba(60, 60, 40, 0.35)', dotLight: 'rgba(240, 230, 200, 0.3)',
+    dust: 'rgba(170, 150, 110, 0.55)',
+  },
+  forest: {
+    skyTop: '#0e2b1e', skyMid: '#274d33', skyBottom: '#d98a4b',
+    ground: '#5d7a45', groundDark: '#486338', sun: 'rgba(255, 200, 120, 0.8)',
+    dotDark: 'rgba(20, 50, 25, 0.4)', dotLight: 'rgba(200, 230, 150, 0.28)',
+    dust: 'rgba(110, 140, 80, 0.55)',
+  },
+};
+
 /**
- * Scatter fixed scenery once per race: sand dots, dunes and cacti, all kept
+ * Scatter fixed scenery once per race: dots, mounds and plants, all kept
  * clear of the asphalt. Seeded, so a staged race always looks the same.
+ * What grows depends on the circuit: cacti in the desert, palms and rocks
+ * on the coast, pines in the forest.
  */
-export function buildScenery(track, rng) {
+export function buildScenery(track, rng, theme) {
+  const b = track.bounds;
   const dots = [];
-  const dunes = [];
-  const cacti = [];
+  const mounds = [];
+  const plants = [];
   const farFromRoad = (x, y) => {
     for (let i = 0; i < track.count; i += 12) {
       const s = track.samples[i];
@@ -30,22 +50,24 @@ export function buildScenery(track, rng) {
     }
     return true;
   };
+  const spanX = b.maxX - b.minX;
+  const spanY = b.maxY - b.minY;
   for (let i = 0; i < 900; i += 1) {
-    const x = rng() * 3600;
-    const y = rng() * 2400;
+    const x = b.minX + rng() * spanX;
+    const y = b.minY + rng() * spanY;
     if (farFromRoad(x, y)) dots.push({ x, y, r: 1 + rng() * 2.2, dark: rng() > 0.5 });
   }
   for (let i = 0; i < 26; i += 1) {
-    const x = rng() * 3600;
-    const y = rng() * 2400;
-    if (farFromRoad(x, y)) dunes.push({ x, y, rx: 120 + rng() * 180, ry: 40 + rng() * 50 });
+    const x = b.minX + rng() * spanX;
+    const y = b.minY + rng() * spanY;
+    if (farFromRoad(x, y)) mounds.push({ x, y, rx: 120 + rng() * 180, ry: 40 + rng() * 50 });
   }
   for (let i = 0; i < 40; i += 1) {
-    const x = rng() * 3600;
-    const y = rng() * 2400;
-    if (farFromRoad(x, y)) cacti.push({ x, y, h: 26 + rng() * 22 });
+    const x = b.minX + rng() * spanX;
+    const y = b.minY + rng() * spanY;
+    if (farFromRoad(x, y)) plants.push({ x, y, h: 26 + rng() * 22 });
   }
-  return { dots, dunes, cacti };
+  return { dots, mounds, plants, kind: theme.kind };
 }
 
 /** The camera: follows the player, eases in, and pulls back a little at speed. */
@@ -66,16 +88,17 @@ export function updateCamera(camera, player, dt) {
 export function drawWorld(ctx, game, width, height) {
   const camera = game.camera;
   const track = game.track;
+  const theme = THEMES[game.circuit.theme.kind] ?? THEMES.desert;
 
-  // Sunset sky, fixed to the screen.
+  // The circuit's own sky, fixed to the screen.
   const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, SKY_TOP);
-  sky.addColorStop(0.55, '#7a2d5e');
-  sky.addColorStop(1, SKY_BOTTOM);
+  sky.addColorStop(0, theme.skyTop);
+  sky.addColorStop(0.55, theme.skyMid);
+  sky.addColorStop(1, theme.skyBottom);
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, width, height);
   // Low sun and haze bands.
-  ctx.fillStyle = 'rgba(255, 214, 130, 0.85)';
+  ctx.fillStyle = theme.sun;
   ctx.beginPath();
   ctx.arc(width * 0.78, height * 0.2, 34, 0, Math.PI * 2);
   ctx.fill();
@@ -87,9 +110,9 @@ export function drawWorld(ctx, game, width, height) {
   ctx.scale(camera.scale, camera.scale);
   ctx.translate(-camera.x, -camera.y);
 
-  // Desert floor, then scenery — culled to the camera's view, so a slow
-  // machine is not drawing nine hundred dots it cannot see.
-  ctx.fillStyle = GROUND;
+  // The circuit's own ground, then scenery — culled to the camera's view,
+  // so a slow machine is not drawing nine hundred dots it cannot see.
+  ctx.fillStyle = theme.ground;
   ctx.fillRect(camera.x - width, camera.y - height, width * 2, height * 2);
   const viewLeft = camera.x - width / camera.scale / 2 - 60;
   const viewRight = camera.x + width / camera.scale / 2 + 60;
@@ -97,44 +120,90 @@ export function drawWorld(ctx, game, width, height) {
   const viewBottom = camera.y + height / camera.scale / 2 + 60;
   const inView = (x, y) => x > viewLeft && x < viewRight && y > viewTop && y < viewBottom;
   const scenery = game.scenery;
-  ctx.fillStyle = GROUND_DARK;
-  for (const dune of scenery.dunes) {
-    if (!inView(dune.x, dune.y)) continue;
+  ctx.fillStyle = theme.groundDark;
+  for (const mound of scenery.mounds) {
+    if (!inView(mound.x, mound.y)) continue;
     ctx.beginPath();
-    ctx.ellipse(dune.x, dune.y, dune.rx, dune.ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(mound.x, mound.y, mound.rx, mound.ry, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   for (const dot of scenery.dots) {
     if (!inView(dot.x, dot.y)) continue;
-    ctx.fillStyle = dot.dark ? 'rgba(120, 70, 25, 0.35)' : 'rgba(255, 220, 160, 0.3)';
+    ctx.fillStyle = dot.dark ? theme.dotDark : theme.dotLight;
     ctx.beginPath();
     ctx.arc(dot.x, dot.y, dot.r, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.strokeStyle = '#3f7a3a';
-  ctx.lineWidth = 4;
-  ctx.fillStyle = '#4c8a44';
-  for (const cactus of scenery.cacti) {
-    if (!inView(cactus.x, cactus.y)) continue;
-    ctx.beginPath();
-    ctx.moveTo(cactus.x, cactus.y);
-    ctx.lineTo(cactus.x, cactus.y - cactus.h);
-    ctx.moveTo(cactus.x - 8, cactus.y - cactus.h * 0.55);
-    ctx.lineTo(cactus.x - 8, cactus.y - cactus.h * 0.8);
-    ctx.lineTo(cactus.x, cactus.y - cactus.h * 0.8);
-    ctx.moveTo(cactus.x + 8, cactus.y - cactus.h * 0.45);
-    ctx.lineTo(cactus.x + 8, cactus.y - cactus.h * 0.7);
-    ctx.lineTo(cactus.x, cactus.y - cactus.h * 0.7);
-    ctx.stroke();
-  }
+  drawPlants(ctx, scenery, inView);
 
   drawTrack(ctx, game);
   drawSkids(ctx, game);
-  drawParticles(ctx, game);
+  drawParticles(ctx, game, theme);
   for (const car of game.cars) drawCar(ctx, car, game.frame);
   drawSpeedLines(ctx, game, width, height);
 
   ctx.restore();
+}
+
+/** The plants of the circuit: cacti, palms or pines, by the scenery's kind. */
+function drawPlants(ctx, scenery, inView) {
+  const kind = scenery.kind;
+  for (const plant of scenery.plants) {
+    if (!inView(plant.x, plant.y)) continue;
+    if (kind === 'forest') {
+      // A pine: stacked green triangles on a brown trunk.
+      ctx.fillStyle = '#5d3a1a';
+      ctx.fillRect(plant.x - 3, plant.y - 8, 6, 8);
+      ctx.fillStyle = '#2e5d33';
+      for (let tier = 0; tier < 3; tier += 1) {
+        const w = 22 - tier * 6;
+        const y = plant.y - 8 - tier * (plant.h / 3);
+        ctx.beginPath();
+        ctx.moveTo(plant.x - w / 2, y);
+        ctx.lineTo(plant.x, y - plant.h / 2.4);
+        ctx.lineTo(plant.x + w / 2, y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (kind === 'coast') {
+      // A palm: a leaning trunk and five fronds.
+      ctx.strokeStyle = '#6b4a26';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(plant.x, plant.y);
+      ctx.quadraticCurveTo(plant.x + 6, plant.y - plant.h * 0.6, plant.x + 14, plant.y - plant.h);
+      ctx.stroke();
+      ctx.strokeStyle = '#3f7a3a';
+      ctx.lineWidth = 4;
+      const topX = plant.x + 14;
+      const topY = plant.y - plant.h;
+      for (let f = 0; f < 5; f += 1) {
+        const a = (-Math.PI / 2) + (f - 2) * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(topX, topY);
+        ctx.quadraticCurveTo(
+          topX + Math.cos(a) * 18, topY + Math.sin(a) * 18 - 6,
+          topX + Math.cos(a) * 30, topY + Math.sin(a) * 30 + 8,
+        );
+        ctx.stroke();
+      }
+    } else {
+      // A cactus: a trunk with two arms.
+      ctx.strokeStyle = '#3f7a3a';
+      ctx.lineWidth = 4;
+      ctx.fillStyle = '#4c8a44';
+      ctx.beginPath();
+      ctx.moveTo(plant.x, plant.y);
+      ctx.lineTo(plant.x, plant.y - plant.h);
+      ctx.moveTo(plant.x - 8, plant.y - plant.h * 0.55);
+      ctx.lineTo(plant.x - 8, plant.y - plant.h * 0.8);
+      ctx.lineTo(plant.x, plant.y - plant.h * 0.8);
+      ctx.moveTo(plant.x + 8, plant.y - plant.h * 0.45);
+      ctx.lineTo(plant.x + 8, plant.y - plant.h * 0.7);
+      ctx.lineTo(plant.x, plant.y - plant.h * 0.7);
+      ctx.stroke();
+    }
+  }
 }
 
 /** The asphalt, kerbs, centre dashes, boost pads and the chequered line. */
@@ -184,8 +253,8 @@ function drawTrack(ctx, game) {
     }
   }
 
-  // Boost pads: glowing chevrons on the straights.
-  for (const pad of BOOST_PADS) {
+  // Boost pads: glowing chevrons on this circuit's straights.
+  for (const pad of game.track.pads) {
     const centre = pointAtDistance(track, pad.s * track.length);
     ctx.save();
     ctx.translate(centre.x, centre.y);
@@ -246,7 +315,7 @@ function drawSkids(ctx, game) {
   }
 }
 
-function drawParticles(ctx, game) {
+function drawParticles(ctx, game, theme) {
   for (const p of game.particles) {
     const life = p.life / p.maxLife;
     if (p.type === 'smoke') {
@@ -255,7 +324,9 @@ function drawParticles(ctx, game) {
       ctx.arc(p.x, p.y, p.size * (1.6 - life * 0.6), 0, Math.PI * 2);
       ctx.fill();
     } else if (p.type === 'dust') {
-      ctx.fillStyle = `rgba(198, 138, 75, ${0.55 * life})`;
+      const dust = theme?.dust ?? 'rgba(198, 138, 75, 0.55)';
+      // The stored colour carries its own alpha; scale it by remaining life.
+      ctx.fillStyle = dust.replace(/[\d.]+\)$/, `${(0.55 * life).toFixed(3)})`);
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size * (1.4 - life * 0.4), 0, Math.PI * 2);
       ctx.fill();
@@ -398,9 +469,12 @@ export function drawMinimap(canvas, game) {
   ctx.beginPath();
   ctx.roundRect(0, 0, w, h, 10);
   ctx.fill();
-  const scale = Math.min((w - 16) / 3600, (h - 16) / 2400);
-  const ox = (w - 3600 * scale) / 2;
-  const oy = (h - 2400 * scale) / 2;
+  const b = game.track.bounds;
+  const spanX = b.maxX - b.minX;
+  const spanY = b.maxY - b.minY;
+  const scale = Math.min((w - 16) / spanX, (h - 16) / spanY);
+  const ox = (w - spanX * scale) / 2 - b.minX * scale;
+  const oy = (h - spanY * scale) / 2 - b.minY * scale;
   ctx.strokeStyle = 'rgba(245, 239, 224, 0.9)';
   ctx.lineWidth = 3;
   ctx.beginPath();

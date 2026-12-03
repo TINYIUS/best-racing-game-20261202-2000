@@ -1,7 +1,6 @@
 // Emberline GP — car physics and the rival drivers. One clear job: how a car
 // moves, drifts, crashes and (for the rivals) decides what to do next.
 
-import { BOOST_PADS } from './config.js';
 import { cornerSpeed, isOffTrack, nearestSample, pointAtDistance, sampleAhead } from './track.js';
 
 /** Car body half-length / half-width, in world units (a car is ~4.4 m long). */
@@ -23,8 +22,10 @@ export function mulberry32(seed) {
 /**
  * A car on the grid. `def` is one of PLAYER_CARS / RIVALS. `gridSlot` is 0
  * at the front of the grid; cars line up two abreast behind the start line.
+ * `mods` is the garage's upgrade bonus for the player's car, added on top
+ * of the car's own numbers (rivals race with none).
  */
-export function makeCar(def, track, gridSlot, isPlayer) {
+export function makeCar(def, track, gridSlot, isPlayer, mods = {}) {
   const row = Math.floor(gridSlot / 2);
   const side = gridSlot % 2 === 0 ? -1 : 1;
   const start = pointAtDistance(track, track.length - 70 - row * 48);
@@ -33,7 +34,12 @@ export function makeCar(def, track, gridSlot, isPlayer) {
   return {
     def, isPlayer,
     name: def.name, color: def.color, dark: def.dark, shape: def.shape,
-    topSpeed: def.topSpeed, accel: def.accel, grip: def.grip, driftTurn: def.driftTurn,
+    topSpeed: def.topSpeed + (mods.topSpeed || 0),
+    accel: def.accel + (mods.accel || 0),
+    grip: def.grip + (mods.grip || 0),
+    driftTurn: def.driftTurn,
+    brake: 150 + (mods.brake || 0),
+    chargeRate: (1 / 2.2) * (1 + (mods.charge || 0)),
     x: px, y: py, angle: start.angle, speed: 0,
     vx: 0, vy: 0,
     sampleIndex: track.count - 8,
@@ -59,7 +65,7 @@ function wrapAngle(a) {
  * and sound: smoke, sparks, dust and pad hits.
  */
 export function stepCar(car, drive, dt, track, rng) {
-  const events = { smoke: 0, dust: 0, sparks: 0, pad: false, crossed: 0 };
+  const events = { smoke: 0, dust: 0, sparks: 0, pad: false, crossed: 0, boost: 0 };
   if (car.finished) drive = { steer: 0, throttle: 0.4, brake: 0, drift: false };
 
   // Steering: sharper when slow, lazier at full speed; the handbrake adds turn.
@@ -76,20 +82,22 @@ export function stepCar(car, drive, dt, track, rng) {
   }
   car.angle = wrapAngle(car.angle + turnRate * dt);
 
-  // Engine, brakes and drag.
+  // Engine, brakes and drag. Braking strength is the car's own number, so
+  // the Carbon Brakes upgrade is felt in the pedal, not just on paper.
   if (drive.throttle > 0) car.speed += car.accel * drive.throttle * dt;
-  if (drive.brake > 0) car.speed -= (car.speed > 0 ? 150 : 60) * drive.brake * dt;
+  if (drive.brake > 0) car.speed -= (car.speed > 0 ? car.brake : 60) * drive.brake * dt;
   if (drive.throttle === 0 && drive.brake === 0) car.speed -= car.speed * 0.25 * dt;
   car.speed -= car.speed * Math.abs(car.speed) * 0.00045 * dt;
 
   // Drift charges the boost meter; letting go with a charge fires it.
   if (car.drifting) {
-    car.boostMeter = Math.min(1, car.boostMeter + dt / 2.2);
+    car.boostMeter = Math.min(1, car.boostMeter + car.chargeRate * dt);
     events.smoke = 1;
   } else if (car.boostMeter > 0.35 && drive.throttle > 0) {
     car.speed += 34 * car.boostMeter;
     car.boost = 0.5;
     car.boostMeter = 0;
+    events.boost = 1;
   } else {
     car.boostMeter = Math.max(0, car.boostMeter - dt * 0.4);
   }
@@ -121,9 +129,9 @@ export function stepCar(car, drive, dt, track, rng) {
     if (Math.abs(car.speed) > 30) events.dust = 1;
   }
 
-  // Boost pads on the straights.
+  // Boost pads on the straights (this circuit's own pads).
   if (car.padCooldown > 0) car.padCooldown -= dt;
-  for (const pad of BOOST_PADS) {
+  for (const pad of track.pads) {
     const centre = pointAtDistance(track, pad.s * track.length);
     const along = (car.x - centre.x) * Math.cos(centre.angle) + (car.y - centre.y) * Math.sin(centre.angle);
     const across = -(car.x - centre.x) * Math.sin(centre.angle) + (car.y - centre.y) * Math.cos(centre.angle);

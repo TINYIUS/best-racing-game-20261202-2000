@@ -2,7 +2,7 @@
 // question the cars ask it (where am I, how sharp is the corner ahead, am I
 // off the road). One clear job: the shape of the road.
 
-import { TRACK_HALF_WIDTH, TRACK_HALF_WIDTH_NARROW, TRACK_POINTS } from './config.js';
+import { TRACK_HALF_WIDTH, TRACK_HALF_WIDTH_NARROW } from './config.js';
 
 /** Distance between dense samples, in world units. */
 const SAMPLE_STEP = 8;
@@ -24,8 +24,8 @@ function catmullRom(p0, p1, p2, p3, t) {
  * the road, the half-width (narrower where the road bends hard), the local
  * curvature, and its distance s along the lap.
  */
-export function buildTrack() {
-  const points = TRACK_POINTS;
+export function buildTrack(circuit) {
+  const points = circuit.points;
   const count = points.length;
   const raw = [];
   for (let i = 0; i < count; i += 1) {
@@ -65,7 +65,22 @@ export function buildTrack() {
     const narrow = Math.min(1, bend * 900);
     samples[i].halfWidth = TRACK_HALF_WIDTH - (TRACK_HALF_WIDTH - TRACK_HALF_WIDTH_NARROW) * narrow;
   }
-  return { samples, length, count: n };
+  // The world the scenery and the minimap live in: the loop's own bounds.
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const s of samples) {
+    if (s.x < minX) minX = s.x;
+    if (s.y < minY) minY = s.y;
+    if (s.x > maxX) maxX = s.x;
+    if (s.y > maxY) maxY = s.y;
+  }
+  return {
+    samples, length, count: n, circuit,
+    pads: circuit.pads,
+    bounds: { minX: minX - 260, minY: minY - 260, maxX: maxX + 260, maxY: maxY + 260 },
+  };
 }
 
 /** The sample `distance` units ahead of sample `index`, wrapping the lap. */
